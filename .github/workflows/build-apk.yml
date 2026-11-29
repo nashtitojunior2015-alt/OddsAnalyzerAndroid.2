@@ -9,6 +9,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,20 +25,34 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Extract and build APK
+      - name: Locate and extract project ZIP
+        shell: bash
         run: |
-          ZIP_FILE=$(find . -maxdepth 1 -name '*.zip' | head -n 1)
-          test -n "$ZIP_FILE"
-          mkdir extracted
-          unzip -q "$ZIP_FILE" -d extracted
+          set -euxo pipefail
+          echo "Repository files:"
+          ls -la
+          ZIP_FILE=$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: Project ZIP not found in repository root."
+            exit 1
+          fi
+          echo "Found: $ZIP_FILE"
+          mkdir -p extracted
+          unzip -o "$ZIP_FILE" -d extracted
+          echo "Extracted files:"
+          find extracted -maxdepth 3 -type f | head -80
           PROJECT_DIR=$(dirname "$(find extracted -name settings.gradle -type f -print -quit)")
-          test -f "$PROJECT_DIR/app/build.gradle"
-          gradle assembleDebug -p "$PROJECT_DIR"
-          echo "APK_PATH=$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_ENV"
+          if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/app/build.gradle" ]; then
+            echo "ERROR: Android Gradle project not found after extraction."
+            exit 1
+          fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Build Android APK
+        run: gradle --stacktrace assembleDebug -p "$PROJECT_DIR"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Odds-Analyzer-Android-APK
-          path: ${{ env.APK_PATH }}
-          
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
